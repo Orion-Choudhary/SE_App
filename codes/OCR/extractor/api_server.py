@@ -17,6 +17,7 @@ import shutil
 import tempfile
 import uuid
 import json
+from contextlib import closing
 from pathlib import Path
 
 # Ensure directory is on sys.path regardless of execution working directory
@@ -61,34 +62,32 @@ def _save_validated_image(tmp_path: str, ext: str) -> str:
 
 def _log_extraction(user_id, image_uri: str | None, provider: str, raw_text: str, confidence: float, panel_detected: bool):
     try:
-        conn = get_db_connection()
-        conn.execute(
-            """
-            INSERT INTO extractions (user_id, image_uri, provider, raw_text, confidence, panel_detected)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (user_id, image_uri, provider, raw_text, float(confidence or 0.0), 1 if panel_detected else 0),
-        )
-        conn.commit()
-        conn.close()
+        with closing(get_db_connection()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO extractions (user_id, image_uri, provider, raw_text, confidence, panel_detected)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (user_id, image_uri, provider, raw_text, float(confidence or 0.0), 1 if panel_detected else 0),
+            )
     except Exception:
-        pass
+        app.logger.warning("Could not write extraction audit entry", exc_info=True)
 
 
 def _log_manual_entry(user_id, product_name: str, entered_text: str):
     try:
-        conn = get_db_connection()
-        conn.execute(
-            """
-            INSERT INTO manual_ingredient_entries (user_id, product_name, entered_text)
-            VALUES (?, ?, ?)
-            """,
-            (user_id, product_name, entered_text),
-        )
-        conn.commit()
-        conn.close()
+        with closing(get_db_connection()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO manual_ingredient_entries (user_id, product_name, entered_text)
+                VALUES (?, ?, ?)
+                """,
+                (user_id, product_name, entered_text),
+            )
     except Exception:
-        pass
+        app.logger.warning("Could not write manual ingredient audit entry", exc_info=True)
+
+
 from image_quality import check_image_quality
 from routes.analysis_routes import analysis_bp
 

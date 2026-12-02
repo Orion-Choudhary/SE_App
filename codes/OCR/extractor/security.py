@@ -10,10 +10,12 @@ Provides:
 import os
 import re
 import datetime
+from contextlib import closing
 from functools import wraps
 from flask import request, jsonify
 import jwt
 from werkzeug.security import generate_password_hash, check_password_hash
+from database import get_db_connection
 
 # Secret key for JWT signing - defaults to a secure fallback, configurable via environment
 JWT_SECRET = os.environ.get("WILLOW_JWT_SECRET", "willow-fssai-ai-secret-key-2026-v1-supersecure")
@@ -52,8 +54,23 @@ def decode_token(token: str) -> dict | None:
         if "sub" in payload:
             payload["user_id"] = int(payload["sub"])
         return payload
-    except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
+    except (jwt.InvalidTokenError, TypeError, ValueError):
         return None
+
+
+def _active_token_payload(token: str) -> dict | None:
+    payload = decode_token(token)
+    if not payload or "user_id" not in payload or not isinstance(payload.get("email"), str):
+        return None
+
+    # SQLite may have been reset since the token was issued. An ID can also
+    # be reused after a reset, so it must still belong to the same account.
+    with closing(get_db_connection()) as conn:
+        account = conn.execute(
+            "SELECT 1 FROM users WHERE id = ? AND email = ?",
+            (payload["user_id"], payload["email"]),
+        ).fetchone()
+    return payload if account else None
 
 
 def validate_user_input(username: str, email: str, password: str) -> str | None:
@@ -86,7 +103,7 @@ def token_required(f):
             return jsonify({"error": "Authorization token required", "code": "UNAUTHORIZED"}), 401
 
         token = auth_header.split(" ", 1)[1].strip()
-        payload = decode_token(token)
+        payload = _active_token_payload(token)
         if not payload:
             return jsonify({"error": "Invalid or expired authorization token", "code": "INVALID_TOKEN"}), 401
 
@@ -103,7 +120,7 @@ def optional_token(f):
         request.user = None
         if auth_header and auth_header.startswith("Bearer "):
             token = auth_header.split(" ", 1)[1].strip()
-            payload = decode_token(token)
+            payload = _active_token_payload(token)
             if payload:
                 request.user = payload
         return f(*args, **kwargs)

@@ -11,22 +11,28 @@ Implements relational schema in SQLite with:
 
 import sqlite3
 import json
-import os
+from contextlib import closing
 from pathlib import Path
 
 DB_PATH = Path(__file__).resolve().parent / "willow.db"
 
 
 def get_db_connection():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
 def init_db():
-    conn = get_db_connection()
+    with closing(get_db_connection()) as conn:
+        conn.execute("PRAGMA journal_mode = WAL").fetchone()
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            _initialize_schema(conn)
+
+
+def _initialize_schema(conn):
     cursor = conn.cursor()
 
     # 1. Users table
@@ -164,8 +170,6 @@ def init_db():
     )
     """)
 
-    conn.commit()
-
     # Seed data if empty
     cursor.execute("SELECT COUNT(*) FROM categories")
     if cursor.fetchone()[0] == 0:
@@ -184,7 +188,6 @@ def init_db():
                 """,
                 (row["name"], row["generic_risk"], row["note"], row["keywords"]),
             )
-        conn.commit()
 
     # Idempotent migration: ensure Cooking Oils & Ghee category exists in existing DBs
     cursor.execute(
@@ -207,9 +210,6 @@ def init_db():
         WHERE name = 'Cooking Oils & Ghee'
         """
     )
-    conn.commit()
-
-    conn.close()
 
 
 def _seed_initial_data(conn):
@@ -543,8 +543,6 @@ def _seed_initial_data(conn):
         "INSERT INTO alternatives (category_name, name, score, price, note) VALUES (?, ?, ?, ?, ?)",
         alternatives
     )
-
-    conn.commit()
 
 
 def _get_aliases_for_canonical(canonical_name: str) -> list[str]:
