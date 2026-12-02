@@ -1,0 +1,11 @@
+.env
+.env.*
+.venv/
+**/__pycache__/
+**/*.pyc
+*.db
+*.db-*
+uploads/
+tests/
+test_api.py
+extraction/test_gemi.py

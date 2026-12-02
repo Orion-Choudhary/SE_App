@@ -1,0 +1,12 @@
+pillow>=10.0
+pytesseract>=0.3.10
+python-dotenv>=1.0
+google-genai>=2.0.0
+pydantic>=2.0
+flask>=3.0
+flask-cors>=4.0
+requests>=2.28
+anthropic>=0.40
+
+PyJWT>=2.8,<3
+gunicorn>=23
